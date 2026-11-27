@@ -30,11 +30,6 @@ if recortar:
     with c_fin:
         tiempo_fin = st.text_input("Tiempo de fin (MM:SS o HH:MM:SS)", value="00:30")
 
-archivo_cookies = st.file_uploader(
-    "Archivo cookies.txt (opcional, útil si YouTube bloquea la IP del servidor con error 403):",
-    type=["txt"],
-)
-
 
 def tiempo_a_segundos(tiempo_str: str) -> float:
     partes = [float(p) for p in tiempo_str.strip().split(":")]
@@ -49,12 +44,9 @@ def tiempo_a_segundos(tiempo_str: str) -> float:
 
 def construir_selector_formato(res: str) -> str:
     if res == "Máxima disponible":
-        return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+        return "bestvideo+bestaudio/best"
     altura = res.replace("p", "")
-    return (
-        f"bestvideo[height<={altura}][ext=mp4]+bestaudio[ext=m4a]/"
-        f"best[height<={altura}][ext=mp4]/best[height<={altura}]"
-    )
+    return f"bestvideo[height<={altura}]+bestaudio/best[height<={altura}]/best"
 
 
 def descargar_medio(
@@ -63,38 +55,38 @@ def descargar_medio(
     res: str,
     carpeta_destino: str,
     rango_segundos: tuple[float, float] | None = None,
-    ruta_cookies: str | None = None,
 ) -> str:
     plantilla_salida = os.path.join(carpeta_destino, "%(title)s.%(ext)s")
 
+    opciones = {
+        "outtmpl": plantilla_salida,
+        "source_address": "0.0.0.0",
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["tv", "web_safari", "default"],
+            }
+        },
+        "quiet": True,
+        "no_warnings": True,
+    }
+
     if es_audio:
-        opciones = {
-            "format": "bestaudio/best",
-            "outtmpl": plantilla_salida,
-            "postprocessors": [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": "192",
-                }
-            ],
-            "quiet": True,
-        }
+        opciones["format"] = "bestaudio/best"
+        opciones["postprocessors"] = [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": "192",
+            }
+        ]
     else:
-        opciones = {
-            "format": construir_selector_formato(res),
-            "outtmpl": plantilla_salida,
-            "merge_output_format": "mp4",
-            "quiet": True,
-        }
+        opciones["format"] = construir_selector_formato(res)
+        opciones["merge_output_format"] = "mp4"
 
     if rango_segundos is not None:
         inicio_sec, fin_sec = rango_segundos
         opciones["download_ranges"] = download_range_func(None, [(inicio_sec, fin_sec)])
         opciones["force_keyframes_at_cuts"] = True
-
-    if ruta_cookies is not None:
-        opciones["cookiefile"] = ruta_cookies
 
     with yt_dlp.YoutubeDL(opciones) as ydl:
         info = ydl.extract_info(video_url, download=True)
@@ -126,15 +118,7 @@ if st.button("Procesar enlace"):
         with st.spinner("Descargando y procesando el archivo..."):
             try:
                 with tempfile.TemporaryDirectory() as tmpdir:
-                    ruta_cookies_tmp = None
-                    if archivo_cookies is not None:
-                        ruta_cookies_tmp = os.path.join(tmpdir, "cookies.txt")
-                        with open(ruta_cookies_tmp, "wb") as f_cookies:
-                            f_cookies.write(archivo_cookies.getbuffer())
-
-                    ruta_archivo = descargar_medio(
-                        url, es_mp3, resolucion, tmpdir, rango, ruta_cookies_tmp
-                    )
+                    ruta_archivo = descargar_medio(url, es_mp3, resolucion, tmpdir, rango)
                     nombre_archivo = os.path.basename(ruta_archivo)
                     mime_type = "audio/mpeg" if es_mp3 else "video/mp4"
 
